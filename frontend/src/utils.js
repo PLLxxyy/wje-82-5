@@ -109,6 +109,26 @@ export function transformUserProfile(data) {
   };
 }
 
+export function transformNotification(notification) {
+  return {
+    id: notification.id,
+    userId: notification.user_id,
+    type: notification.type,
+    fromUser: notification.from_user_id ? {
+      id: notification.from_user_id,
+      nickname: notification.from_nickname,
+      avatar: notification.from_avatar
+    } : null,
+    postId: notification.post_id,
+    postContent: notification.post_content,
+    postUserId: notification.post_user_id,
+    commentId: notification.comment_id,
+    content: notification.content,
+    isRead: !!notification.is_read,
+    createdAt: notification.created_at
+  };
+}
+
 export function formatTime(dateString) {
   const date = new Date(dateString);
   const now = new Date();

@@ -11,12 +11,14 @@ import SameCityUsers from './pages/SameCityUsers.jsx';
 import Tickets from './pages/Tickets.jsx';
 import TicketDetail from './pages/TicketDetail.jsx';
 import CreateTicket from './pages/CreateTicket.jsx';
+import Notifications from './pages/Notifications.jsx';
 import AdminLogin from './pages/AdminLogin.jsx';
 import AdminDashboard from './pages/AdminDashboard.jsx';
 import AdminPosts from './pages/AdminPosts.jsx';
 import AdminTickets from './pages/AdminTickets.jsx';
+import { getUnreadNotificationCount } from './api';
 
-function Navbar({ user, onLogout }) {
+function Navbar({ user, onLogout, unreadCount, onRefreshUnread }) {
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -31,6 +33,14 @@ function Navbar({ user, onLogout }) {
           <li><Link to="/tickets" className={isActive('/tickets') ? 'active' : ''}>二手票</Link></li>
           <li><Link to="/same-city" className={isActive('/same-city') ? 'active' : ''}>同城同好</Link></li>
           <li><Link to="/messages" className={isActive('/messages') ? 'active' : ''}>私信</Link></li>
+          <li>
+            <Link to="/notifications" className={`nav-notification ${isActive('/notifications') ? 'active' : ''}`}>
+              通知
+              {unreadCount > 0 && (
+                <span className="nav-notification-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>
+              )}
+            </Link>
+          </li>
         </ul>
       )}
       <div className="navbar-user">
@@ -69,6 +79,7 @@ function ProtectedRoute({ children, user }) {
 function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -78,6 +89,24 @@ function App() {
     }
     setLoading(false);
   }, []);
+
+  const fetchUnreadCount = async () => {
+    if (!user) return;
+    try {
+      const res = await getUnreadNotificationCount();
+      setUnreadCount(res.data.unreadCount);
+    } catch (error) {
+      console.error('获取未读通知数量失败:', error);
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      fetchUnreadCount();
+      const interval = setInterval(fetchUnreadCount, 30000);
+      return () => clearInterval(interval);
+    }
+  }, [user]);
 
   const handleLogin = (userData, token) => {
     localStorage.setItem('token', token);
@@ -89,6 +118,7 @@ function App() {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     setUser(null);
+    setUnreadCount(0);
   };
 
   if (loading) {
@@ -99,7 +129,7 @@ function App() {
     <Router>
       <div className="app-container">
         {!window.location.pathname.startsWith('/admin') && (
-          <Navbar user={user} onLogout={handleLogout} />
+          <Navbar user={user} onLogout={handleLogout} unreadCount={unreadCount} />
         )}
         <Routes>
           <Route path="/login" element={<Login onLogin={handleLogin} />} />
@@ -127,6 +157,11 @@ function App() {
           <Route path="/messages/:userId" element={
             <ProtectedRoute user={user}>
               <Chat user={user} />
+            </ProtectedRoute>
+          } />
+          <Route path="/notifications" element={
+            <ProtectedRoute user={user}>
+              <Notifications user={user} onRead={fetchUnreadCount} />
             </ProtectedRoute>
           } />
           <Route path="/same-city" element={

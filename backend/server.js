@@ -300,6 +300,10 @@ app.post('/api/posts/:id/like', authenticate, (req, res) => {
     } else {
       dbRun('INSERT INTO likes (user_id, post_id) VALUES (?, ?)', [userId, postId]);
       liked = true;
+      const post = dbGet('SELECT user_id, content FROM posts WHERE id = ?', [postId]);
+      if (post) {
+        createNotification(post.user_id, 'like', userId, postId, null, '赞了你的动态');
+      }
     }
     const likeCount = dbGet('SELECT COUNT(*) as count FROM likes WHERE post_id = ?', [postId]).count;
     res.json({ liked, likeCount });
@@ -353,10 +357,25 @@ app.post('/api/posts/:id/comments', authenticate, (req, res) => {
       'INSERT INTO comments (user_id, post_id, parent_id, content) VALUES (?, ?, ?, ?)',
       [userId, postId, parentId || null, content]
     );
+    const commentId = result.lastInsertRowid;
     const comment = dbGet(`
       SELECT c.*, u.nickname as user_nickname, u.avatar as user_avatar
       FROM comments c JOIN users u ON c.user_id = u.id WHERE c.id = ?
-    `, [result.lastInsertRowid]);
+    `, [commentId]);
+
+    const post = dbGet('SELECT user_id FROM posts WHERE id = ?', [postId]);
+    if (post) {
+      if (parentId) {
+        const parentComment = dbGet('SELECT user_id FROM comments WHERE id = ?', [parentId]);
+        if (parentComment && parentComment.user_id !== userId) {
+          createNotification(parentComment.user_id, 'reply', userId, postId, commentId, '回复了你的评论');
+        }
+      }
+      if (post.user_id !== userId) {
+        createNotification(post.user_id, 'comment', userId, postId, commentId, '评论了你的动态');
+      }
+    }
+
     res.json(comment);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -425,10 +444,14 @@ app.post('/api/messages/:userId', authenticate, (req, res) => {
       'INSERT INTO messages (sender_id, receiver_id, content) VALUES (?, ?, ?)',
       [senderId, receiverId, content]
     );
+    const messageId = result.lastInsertRowid;
     const message = dbGet(`
       SELECT m.*, u.nickname as sender_nickname
       FROM messages m JOIN users u ON m.sender_id = u.id WHERE m.id = ?
-    `, [result.lastInsertRowid]);
+    `, [messageId]);
+
+    createNotification(receiverId, 'message', senderId, null, null, content);
+
     res.json(message);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -755,6 +778,90 @@ app.get('/api/users/search', authenticate, (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+
+app.get('/api/notifications', authenticate, (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { page = 1, limit = 20 } = req.query;
+    const offset = (page - 1) * limit;
+
+    const notifications = dbAll(`
+      SELECT n.*, u.nickname as from_nickname, u.avatar as from_avatar,
+             p.content as post_content, p.user_id as post_user_id
+      FROM notifications n
+      LEFT JOIN users u ON n.from_user_id = u.id
+      LEFT JOIN posts p ON n.post_id = p.id
+      WHERE n.user_id = ?
+      ORDER BY n.created_at DESC
+      LIMIT ? OFFSET ?
+    `, [userId, limit, offset]);
+
+    const unreadCount = dbGet(
+      'SELECT COUNT(*) as count FROM notifications WHERE user_id = ? AND is_read = 0',
+      [userId]
+    ).count;
+
+    res.json({ notifications, unreadCount });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get('/api/notifications/unread-count', authenticate, (req, res) => {
+  try {
+    const userId = req.user.id;
+    const count = dbGet(
+      'SELECT COUNT(*) as count FROM notifications WHERE user_id = ? AND is_read = 0',
+      [userId]
+    ).count;
+    res.json({ unreadCount: count });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/notifications/:id/read', authenticate, (req, res) => {
+  try {
+    const userId = req.user.id;
+    const notificationId = req.params.id;
+
+    const notification = dbGet(
+      'SELECT id, user_id FROM notifications WHERE id = ?',
+      [notificationId]
+    );
+
+    if (!notification || notification.user_id !== userId) {
+      return res.status(403).json({ error: '无权操作此通知' });
+    }
+
+    dbRun('UPDATE notifications SET is_read = 1 WHERE id = ?', [notificationId]);
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/notifications/read-all', authenticate, (req, res) => {
+  try {
+    const userId = req.user.id;
+    dbRun('UPDATE notifications SET is_read = 1 WHERE user_id = ?', [userId]);
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+const createNotification = (userId, type, fromUserId, postId, commentId, content) => {
+  try {
+    if (userId === fromUserId) return;
+    dbRun(
+      'INSERT INTO notifications (user_id, type, from_user_id, post_id, comment_id, content) VALUES (?, ?, ?, ?, ?, ?)',
+      [userId, type, fromUserId || null, postId || null, commentId || null, content || null]
+    );
+  } catch (e) {
+    console.error('创建通知失败:', e);
+  }
+};
 
 if (fs.existsSync(frontendDist)) {
   app.get('*', (req, res, next) => {

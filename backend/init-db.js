@@ -163,6 +163,18 @@ async function initDb() {
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   )`);
 
+  db.run(`CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    from_user_id INTEGER,
+    post_id INTEGER,
+    comment_id INTEGER,
+    content TEXT,
+    is_read INTEGER DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`);
+
   const salt = bcrypt.genSaltSync(10);
   const adminPassword = bcrypt.hashSync('admin123', salt);
   

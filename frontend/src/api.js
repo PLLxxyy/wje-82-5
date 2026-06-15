@@ -36,4 +36,16 @@ api.interceptors.response.use(
   }
 );
 
+export const getNotifications = (page = 1, limit = 20) =>
+  api.get('/notifications', { params: { page, limit } });
+
+export const getUnreadNotificationCount = () =>
+  api.get('/notifications/unread-count');
+
+export const markNotificationRead = (id) =>
+  api.post(`/notifications/${id}/read`);
+
+export const markAllNotificationsRead = () =>
+  api.post('/notifications/read-all');
+
 export default api;
